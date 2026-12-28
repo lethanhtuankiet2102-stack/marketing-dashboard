@@ -1,7 +1,7 @@
 'use client';
 
 import {useEffect,useState,type FormEvent} from 'react';
-import {CalendarDays,Clock3,ExternalLink,ListChecks,Plus,Save,Timer,Trash2} from 'lucide-react';
+import {CalendarDays,ImagePlus,Clock3,ExternalLink,ListChecks,Plus,Save,Timer,Trash2} from 'lucide-react';
 import {dailyDuration,dailyProofUrl,dailyToday,dailyTotals,emptyDailyTask,proofImageTypes,proofImageLimit,proofBatchLimit,type DailyReport,type DailyTask} from './marketing-daily-model';
 import styles from './marketing-daily.module.css';
 
@@ -66,7 +66,7 @@ export default function MarketingDailyPanel(){
   finally{setBusy(false);}
  }
  return <section className={styles.page}>
-  <div className={styles.hero}><div><p className="eyebrow">MARKETING / DAILY REPORT</p><h1>Daily Report</h1><p>Ghi lại công việc trong ngày, thời gian thực tế và minh chứng hoàn thành.</p></div><span className={styles.badge}>{dirty?'Chưa lưu':report?.revision?'Đã lưu':'Bản nháp'}</span></div>
+  <div className={styles.hero}><div><p className="eyebrow">MARKETING / DAILY REPORT</p><h1>Daily Report</h1><p>Ghi lại công việc trong ngày, thời gian thực tế và minh chứng hoàn thành.</p></div><span className={styles.badge} data-state={dirty?'dirty':report?.revision?'saved':'draft'}>{dirty?'Chưa lưu':report?.revision?'Đã lưu':'Bản nháp'}</span></div>
   <form onSubmit={save}>
    <div className={styles.settings}>
     <label><span><CalendarDays size={14}/> Ngày báo cáo</span><input type="date" min="2000-01-01" max="2099-12-31" value={date} disabled={busy} onChange={e=>{if(e.target.value&&(!dirty||window.confirm('Bỏ thay đổi chưa lưu để xem ngày khác?')))setDate(e.target.value);}}/></label>
@@ -78,26 +78,26 @@ export default function MarketingDailyPanel(){
    {!report&&busy&&<p className="loading-state">Đang tải báo cáo…</p>}
    {report&&totals&&<>
     <div className={styles.stats}>
-     <article><ListChecks size={18}/><span>Task trong ngày</span><strong>{report.tasks.length}</strong><small>{totals.done} đã hoàn thành</small></article>
-     <article><Timer size={18}/><span>Tổng thời gian đã dùng</span><strong>{dailyDuration(totals.total)}</strong><small>Task hoàn thành: {dailyDuration(totals.completedMinutes)}</small></article>
-     <article><Clock3 size={18}/><span>Thời gian còn lại</span><strong>{dailyDuration(totals.remaining)}</strong><small>{totals.overtime?'Vượt quỹ '+dailyDuration(totals.overtime):'Quỹ thời gian trừ tổng phút đã dùng'}</small></article>
+     <article><ListChecks size={18}/><span>Task trong ngày</span><strong>{report.tasks.length}</strong><small>{totals.done} đã hoàn thành</small><div className={styles.track} aria-hidden="true"><div style={{width:Math.min(100,100*(report.tasks.length ? totals.done/report.tasks.length : 0))+'%'}}/></div></article>
+     <article><Timer size={18}/><span>Tổng thời gian đã dùng</span><strong>{dailyDuration(totals.total)}</strong><small>Task hoàn thành: {dailyDuration(totals.completedMinutes)}</small><div className={styles.track} aria-hidden="true"><div style={{width:Math.min(100,100*(totals.total/Math.max(1,report.capacity)))+'%'}}/></div></article>
+     <article data-over={totals.overtime>0}><Clock3 size={18}/><span>{totals.overtime?'Vượt quỹ thời gian':'Thời gian còn lại'}</span><strong>{dailyDuration(totals.overtime||totals.remaining)}</strong><small>Quỹ trong ngày: {dailyDuration(report.capacity)}</small><div className={styles.track} aria-hidden="true"><div style={{width:Math.min(100,100*(totals.overtime ? 1 : totals.remaining/Math.max(1,report.capacity)))+'%'}}/></div></article>
     </div>
     <div className={styles.list}>
      <div className={styles.listHead}><div><h2>Danh sách công việc</h2><p>Nhập thời gian theo phút. Có thể dán ảnh vào ô minh chứng, kèm link hoặc ghi chú.</p></div>{canEdit&&<button className="button outline" type="button" disabled={busy||report.tasks.length>=60} onClick={()=>change(old=>({...old,tasks:[...old.tasks,emptyDailyTask()]}))}><Plus size={16}/> Thêm task</button>}</div>
      {report.tasks.length===0?<p className={styles.empty}>Chưa có task cho ngày này.{canEdit?' Bấm “Thêm task” để bắt đầu.':''}</p>:report.tasks.map((row,i)=>{
       const link=dailyProofUrl(row.proof);
-      return <fieldset className={styles.task} key={i} disabled={!canEdit||busy}>
-       <legend>Task {i+1}</legend>
+      return <fieldset className={styles.task} data-done={row.done} key={i} disabled={!canEdit||busy}>
+       <legend>Task {i+1} <span>{row.done?'Đã hoàn thành':'Chưa hoàn thành'}</span></legend>
        <label className={styles.name}>Tên công việc<input value={row.name} required maxLength={250} placeholder="VD: Viết caption cho bài gia công OEM" onChange={e=>task(i,{name:e.target.value})}/></label>
        <label>Số phút thực tế<input type="number" min={0} max={1440} step={1} required value={row.minutes} onChange={e=>task(i,{minutes:Number(e.target.value)})}/></label>
-       <label>AI hỗ trợ<select value={row.ai?'yes':'no'} onChange={e=>task(i,{ai:e.target.value==='yes'})}><option value="no">Không</option><option value="yes">Có</option></select></label>
+       <label>AI hỗ trợ<select data-ai={row.ai} value={row.ai?'yes':'no'} onChange={e=>task(i,{ai:e.target.value==='yes'})}><option value="no">Không</option><option value="yes">Có</option></select></label>
        <label>Công cụ sử dụng<input value={row.tools} maxLength={250} placeholder="VD: ChatGPT, Canva, Sheets" onChange={e=>task(i,{tools:e.target.value})}/></label>
-       <div className={styles.proof}>
-        <label>Minh chứng hoàn thành<input value={row.proof} maxLength={2000} placeholder="Ctrl+V để dán ảnh, hoặc nhập link / ghi chú" onChange={e=>task(i,{proof:e.target.value})} onPaste={e=>{
+       <div className={styles.proof} data-ready={!!(row.proofImage||row.proof.trim())}>
+        <label><span>Minh chứng hoàn thành{(row.proofImage||row.proof.trim())?" ✓":""}</span><input value={row.proof} maxLength={2000} placeholder="Ctrl+V để dán ảnh, hoặc nhập link / ghi chú" onChange={e=>task(i,{proof:e.target.value})} onPaste={e=>{
          const file=Array.from(e.clipboardData.items).find(item=>item.kind==='file'&&item.type.startsWith('image/'))?.getAsFile()||e.clipboardData.files[0];
          if(file){e.preventDefault();attachProof(i,file);}
         }}/></label>
-        {canEdit&&<label className={styles.proofFile}>Hoặc chọn ảnh<input aria-label={'Chọn ảnh minh chứng cho task '+(i+1)} type="file" accept={proofImageTypes.join(',')} onChange={e=>{const file=e.target.files?.[0];if(file)attachProof(i,file);e.target.value='';}}/></label>}
+        {canEdit&&<label className={styles.proofFile}><ImagePlus size={15}/>{row.proofImage?"Đổi ảnh":"Chọn ảnh"}<input aria-label={'Chọn ảnh minh chứng cho task '+(i+1)} type="file" accept={proofImageTypes.join(',')} onChange={e=>{const file=e.target.files?.[0];if(file)attachProof(i,file);e.target.value='';}}/></label>}
         {row.proofImage&&<div className={styles.proofPreview}>
          <ProofPreview key={row.proofImage} file={files[row.proofImage]} url={'/api/marketing-daily-report?'+new URLSearchParams({day:report.day,image:row.proofImage})}/>
          {canEdit&&<button type="button" className={styles.remove} onClick={()=>removeProof(i,row.proofImage!)}>Gỡ ảnh</button>}
