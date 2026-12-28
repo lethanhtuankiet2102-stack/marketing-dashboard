@@ -1,4 +1,10 @@
-export type DailyTask={name:string;minutes:number;ai:boolean;tools:string;proof:string;done:boolean};
+export type DailyTask={name:string;minutes:number;ai:boolean;tools:string;proof:string;proofImage?:string;done:boolean};
+export const proofImageTypes=['image/png','image/jpeg','image/webp'];
+export const proofImageLimit=2*1024*1024;
+export const proofBatchLimit=3*1024*1024;
+export function validProofId(value:unknown):value is string{
+ return typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value);
+}
 export type DailyReport={day:string;capacity:number;tasks:DailyTask[];revision:string|null};
 export const emptyDailyTask=():DailyTask=>({name:'',minutes:0,ai:false,tools:'',proof:'',done:false});
 export const emptyDailyReport=(day:string):DailyReport=>({day,capacity:480,tasks:[],revision:null});
@@ -36,8 +42,9 @@ export function validateDailyReport(value:unknown):DailyReport{
  if(!validDailyDay(r.day)||!(r.revision===null||typeof r.revision==='string'&&r.revision.length<=80)||!Array.isArray(r.tasks)||r.tasks.length>60)throw new Error('INPUT');
  return {day:r.day,capacity:minutes(r.capacity,1),revision:r.revision,tasks:r.tasks.map(raw=>{
   const row=record(raw),name=boundedText(row.name,250),proof=boundedText(row.proof,2000);
+  if(row.proofImage!==undefined&&!validProofId(row.proofImage))throw new Error('INPUT');
   if(!name||typeof row.ai!=='boolean'||typeof row.done!=='boolean')throw new Error('INPUT');
-  return {name,minutes:minutes(row.minutes,0),ai:row.ai,done:row.done,tools:boundedText(row.tools,250),proof};
+  return {name,minutes:minutes(row.minutes,0),ai:row.ai,done:row.done,tools:boundedText(row.tools,250),proof,...(row.proofImage?{proofImage:row.proofImage}:{})};
  })};
 }
 export function dailyProofUrl(proof:string){

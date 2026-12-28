@@ -2,7 +2,7 @@
 
 import {useEffect,useState,type FormEvent} from 'react';
 import {CalendarDays,Clock3,ExternalLink,ListChecks,Plus,Save,Timer,Trash2} from 'lucide-react';
-import {dailyDuration,dailyProofUrl,dailyToday,dailyTotals,emptyDailyTask,type DailyReport,type DailyTask} from './marketing-daily-model';
+import {dailyDuration,dailyProofUrl,dailyToday,dailyTotals,emptyDailyTask,proofImageTypes,proofImageLimit,proofBatchLimit,type DailyReport,type DailyTask} from './marketing-daily-model';
 import styles from './marketing-daily.module.css';
 
 export default function MarketingDailyPanel(){
@@ -11,12 +11,13 @@ export default function MarketingDailyPanel(){
  const [person,setPerson]=useState('');
  const [canEdit,setCanEdit]=useState(false);
  const [busy,setBusy]=useState(true);
+ const [files,setFiles]=useState<Record<string,File>>({});
  const [dirty,setDirty]=useState(false);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
  useEffect(()=>{
   const controller=new AbortController();
-  setBusy(true);setError('');setNotice('');setReport(null);
+  setBusy(true);setError('');setNotice('');setReport(null);setFiles({});
   fetch('/api/marketing-daily-report?day='+encodeURIComponent(date),{cache:'no-store',signal:controller.signal})
    .then(async response=>{const data=await response.json();if(!response.ok)throw new Error(data.error||'Chưa tải được báo cáo.');
     if(!controller.signal.aborted){setReport(data.report);setPerson(data.person);setCanEdit(data.canEdit);setDirty(false);}
@@ -30,15 +31,37 @@ export default function MarketingDailyPanel(){
   setReport(value=>value?update(value):value);setDirty(true);setNotice('');
  }
  function task(index:number,patch:Partial<DailyTask>){change(old=>({...old,tasks:old.tasks.map((t,i)=>i===index?{...t,...patch}:t)}));}
+ function attachProof(index:number,file:File){
+  if(!report||!canEdit||busy)return;
+  if(!proofImageTypes.includes(file.type)||!file.size||file.size>proofImageLimit){
+   setError('Chọn ảnh PNG, JPG hoặc WebP, tối đa 2 MB.');return;
+  }
+  const oldId=report.tasks[index].proofImage,id=crypto.randomUUID();
+  setFiles(current=>{const next={...current,[id]:file};if(oldId)delete next[oldId];return next;});
+  setError('');task(index,{proofImage:id});
+ }
+ function removeProof(index:number,id:string){
+  setFiles(current=>{const next={...current};delete next[id];return next;});
+  task(index,{proofImage:undefined});
+ }
  async function save(event:FormEvent<HTMLFormElement>){
   event.preventDefault();
   if(!report||busy||!canEdit||!dirty)return;
   setBusy(true);setError('');setNotice('');
   try{
-   const response=await fetch('/api/marketing-daily-report',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(report)});
+   const pending=[...new Set(report.tasks.flatMap(t=>t.proofImage&&files[t.proofImage]?[t.proofImage]:[]))];
+   if(pending.reduce((sum,id)=>sum+files[id].size,0)>proofBatchLimit)throw new Error('Ảnh mới vượt tổng 3 MB mỗi lần lưu. Ông lưu từng nhóm ảnh hoặc dùng ảnh nhỏ hơn nha.');
+   const json=JSON.stringify(report);
+   let options:RequestInit={method:'PUT',headers:{'Content-Type':'application/json'},body:json};
+   if(pending.length){
+    const body=new FormData();body.append('report',json);
+    for(const id of pending)body.append(id,files[id]);
+    options={method:'PUT',body};
+   }
+   const response=await fetch('/api/marketing-daily-report',options);
    const result=await response.json();
    if(!response.ok)throw new Error(result.error||'Chưa lưu được báo cáo.');
-   setReport(result.report);setDirty(false);setNotice('Đã lưu báo cáo.');
+   setReport(result.report);setFiles({});setDirty(false);setNotice('Đã lưu báo cáo.');
   }catch(e){setError(e instanceof Error?e.message:'Chưa lưu được báo cáo.');}
   finally{setBusy(false);}
  }
@@ -60,7 +83,7 @@ export default function MarketingDailyPanel(){
      <article><Clock3 size={18}/><span>Thời gian còn lại</span><strong>{dailyDuration(totals.remaining)}</strong><small>{totals.overtime?'Vượt quỹ '+dailyDuration(totals.overtime):'Quỹ thời gian trừ tổng phút đã dùng'}</small></article>
     </div>
     <div className={styles.list}>
-     <div className={styles.listHead}><div><h2>Danh sách công việc</h2><p>Nhập thời gian theo phút. Minh chứng có thể là link hoặc ghi chú ngắn.</p></div>{canEdit&&<button className="button outline" type="button" disabled={busy||report.tasks.length>=60} onClick={()=>change(old=>({...old,tasks:[...old.tasks,emptyDailyTask()]}))}><Plus size={16}/> Thêm task</button>}</div>
+     <div className={styles.listHead}><div><h2>Danh sách công việc</h2><p>Nhập thời gian theo phút. Có thể dán ảnh vào ô minh chứng, kèm link hoặc ghi chú.</p></div>{canEdit&&<button className="button outline" type="button" disabled={busy||report.tasks.length>=60} onClick={()=>change(old=>({...old,tasks:[...old.tasks,emptyDailyTask()]}))}><Plus size={16}/> Thêm task</button>}</div>
      {report.tasks.length===0?<p className={styles.empty}>Chưa có task cho ngày này.{canEdit?' Bấm “Thêm task” để bắt đầu.':''}</p>:report.tasks.map((row,i)=>{
       const link=dailyProofUrl(row.proof);
       return <fieldset className={styles.task} key={i} disabled={!canEdit||busy}>
@@ -69,7 +92,17 @@ export default function MarketingDailyPanel(){
        <label>Số phút thực tế<input type="number" min={0} max={1440} step={1} required value={row.minutes} onChange={e=>task(i,{minutes:Number(e.target.value)})}/></label>
        <label>AI hỗ trợ<select value={row.ai?'yes':'no'} onChange={e=>task(i,{ai:e.target.value==='yes'})}><option value="no">Không</option><option value="yes">Có</option></select></label>
        <label>Công cụ sử dụng<input value={row.tools} maxLength={250} placeholder="VD: ChatGPT, Canva, Sheets" onChange={e=>task(i,{tools:e.target.value})}/></label>
-       <label className={styles.proof}>Minh chứng hoàn thành<input value={row.proof} maxLength={2000} placeholder="Dán link hoặc nhập ghi chú" onChange={e=>task(i,{proof:e.target.value})}/></label>
+       <div className={styles.proof}>
+        <label>Minh chứng hoàn thành<input value={row.proof} maxLength={2000} placeholder="Ctrl+V để dán ảnh, hoặc nhập link / ghi chú" onChange={e=>task(i,{proof:e.target.value})} onPaste={e=>{
+         const file=Array.from(e.clipboardData.items).find(item=>item.kind==='file'&&item.type.startsWith('image/'))?.getAsFile()||e.clipboardData.files[0];
+         if(file){e.preventDefault();attachProof(i,file);}
+        }}/></label>
+        {canEdit&&<label className={styles.proofFile}>Hoặc chọn ảnh<input aria-label={'Chọn ảnh minh chứng cho task '+(i+1)} type="file" accept={proofImageTypes.join(',')} onChange={e=>{const file=e.target.files?.[0];if(file)attachProof(i,file);e.target.value='';}}/></label>}
+        {row.proofImage&&<div className={styles.proofPreview}>
+         <ProofPreview key={row.proofImage} file={files[row.proofImage]} url={'/api/marketing-daily-report?'+new URLSearchParams({day:report.day,image:row.proofImage})}/>
+         {canEdit&&<button type="button" className={styles.remove} onClick={()=>removeProof(i,row.proofImage!)}>Gỡ ảnh</button>}
+        </div>}
+       </div>
        <div className={styles.actions}><label><input type="checkbox" checked={row.done} onChange={e=>task(i,{done:e.target.checked})}/> Hoàn thành</label>{link&&<a href={link} target="_blank" rel="noopener noreferrer"><ExternalLink size={14}/> Mở minh chứng</a>}{canEdit&&<button type="button" className={styles.remove} aria-label={'Xóa task '+(i+1)} onClick={()=>change(old=>({...old,tasks:old.tasks.filter((_,j)=>i!==j)}))}><Trash2 size={16}/></button>}</div>
       </fieldset>;
      })}
@@ -78,4 +111,17 @@ export default function MarketingDailyPanel(){
    </>}
   </form>
  </section>;
+}
+
+function ProofPreview({file,url}:{file?:File;url:string}){
+ const [local,setLocal]=useState('');
+ const [failed,setFailed]=useState(false);
+ useEffect(()=>{
+  if(!file)return;
+  const src=URL.createObjectURL(file);setLocal(src);
+  return ()=>URL.revokeObjectURL(src);
+ },[file]);
+ const src=file?local:url;
+ if(failed)return <small>Không mở được ảnh minh chứng.</small>;
+ return src?<a href={src} target="_blank" rel="noopener noreferrer" aria-label="Mở ảnh minh chứng cỡ lớn"><img src={src} loading="lazy" alt="Ảnh minh chứng hoàn thành" onError={()=>setFailed(true)}/></a>:null;
 }
